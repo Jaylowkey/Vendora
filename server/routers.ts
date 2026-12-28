@@ -40,7 +40,6 @@ export const appRouter = router({
         let order: Awaited<ReturnType<typeof createOrder>>;
         try {
           order = await createOrder({
-            reference: "",
             customerName: input.name,
             phone: input.phone,
             whatsapp: input.whatsapp,
