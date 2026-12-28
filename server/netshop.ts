@@ -3,7 +3,6 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 export type PaymentStatus = "pending" | "completed" | "failed" | "cancelled";
 
 type CheckoutOrderInput = {
-  reference: string;
   customerName: string;
   phone: string;
   whatsapp: string;
