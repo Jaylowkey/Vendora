@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { SUPABASE_ADMIN_TOKEN_KEY, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabaseAuth";
 import {
   BarChart3,
   Check,
@@ -114,6 +115,44 @@ function persistStorage(key: string, value: unknown) {
   }
 }
 
+async function adminSupabaseRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = localStorage.getItem(SUPABASE_ADMIN_TOKEN_KEY);
+  if (!token) throw new Error("Sessão de administração expirada.");
+  const response = await fetch(`${SUPABASE_URL}${path}`, {
+    ...init,
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      ...(init.headers || {}),
+    },
+  });
+  const body = await response.text();
+  const data = body ? JSON.parse(body) : null;
+  if (!response.ok) throw new Error(data?.message || data?.details || `HTTP_${response.status}`);
+  return data as T;
+}
+
+function productToDatabaseRow(product: Product, sortOrder: number) {
+  const price = Number(product.price.replace(/[^0-9,.-]/g, "").replace(",", "."));
+  const slugBase = product.name.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "produto";
+  return {
+    id: product.id,
+    slug: `${slugBase}-${product.id.slice(0, 8)}`,
+    name: product.name,
+    description: null,
+    category: product.type,
+    price,
+    compare_at_price: null,
+    image_url: product.image || null,
+    tag: product.tag || null,
+    stock: 100,
+    is_published: product.status === "Publicado",
+    sort_order: sortOrder,
+    updated_at: new Date().toISOString(),
+  };
+}
+
 function compressImage(file: File, maxSize = 1200): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -141,6 +180,7 @@ export default function Admin() {
   const [active, setActive] = useState("Visão geral");
   const [published, setPublished] = useState(() => readStorage("vendora_admin_published", true));
   const [products, setProducts] = useState<Product[]>(() => readStorage<Product[]>("vendora_admin_products", defaultProducts).filter((product) => !["1", "2", "3", "4"].includes(product.id)));
+  const [catalogReady, setCatalogReady] = useState(false);
   const [media, setMedia] = useState<MediaItem[]>(() => readStorage("vendora_admin_media", []));
   const [orders, setOrders] = useState<Order[]>(() => readStorage<Order[]>("vendora_admin_orders", defaultOrders).filter((order) => !["VD-1048", "VD-1047", "VD-1046"].includes(order.id)));
   const [settings, setSettings] = useState<StoreSettings>(() => readStorage("vendora_admin_settings", defaultSettings));
@@ -154,6 +194,60 @@ export default function Admin() {
   useEffect(() => { persistStorage("vendora_admin_orders", orders); }, [orders]);
   useEffect(() => { persistStorage("vendora_admin_settings", settings); }, [settings]);
   useEffect(() => { persistStorage("vendora_admin_media", media); }, [media]);
+
+  // Load the authoritative catalogue and import any locally-created products
+  // once, so products created before this migration are not discarded.
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    async function loadCatalog() {
+      try {
+        const rows = await adminSupabaseRequest<Array<{
+          id: string; name: string; category: string; price: number | string;
+          image_url: string | null; tag: string | null; is_published: boolean;
+        }>>("/rest/v1/products?select=id,name,category,price,image_url,tag,is_published,sort_order&order=sort_order.asc");
+        const knownIds = new Set(rows.map(row => row.id));
+        const localOnly = products.filter(product => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(product.id) && !knownIds.has(product.id));
+        if (localOnly.length) {
+          await adminSupabaseRequest("/rest/v1/products?on_conflict=id", {
+            method: "POST",
+            headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+            body: JSON.stringify(localOnly.map(productToDatabaseRow)),
+          });
+        }
+        if (!active) return;
+        const remoteProducts: Product[] = rows.map(row => ({
+          id: row.id,
+          name: row.name,
+          type: row.category,
+          price: `${Number(row.price).toFixed(2)} MZN`,
+          status: row.is_published ? "Publicado" : "Rascunho",
+          tag: row.tag || "Novo",
+          image: row.image_url || "",
+        }));
+        const remoteIds = new Set(remoteProducts.map(product => product.id));
+        setProducts([...remoteProducts, ...localOnly.filter(product => !remoteIds.has(product.id))]);
+      } catch (error) {
+        console.error("[Admin] Não foi possível sincronizar o catálogo.", error);
+      } finally {
+        if (active) setCatalogReady(true);
+      }
+    }
+    void loadCatalog();
+    return () => { active = false; };
+  }, [user?.id]);
+
+  // Every catalogue edit is persisted centrally, not only in this browser.
+  useEffect(() => {
+    if (!user || !catalogReady) return;
+    const rows = products.map((product, index) => productToDatabaseRow(product, index));
+    if (!rows.length) return;
+    void adminSupabaseRequest("/rest/v1/products?on_conflict=id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify(rows),
+    }).catch(error => console.error("[Admin] Falha ao guardar catálogo.", error));
+  }, [products, catalogReady, user?.id]);
 
   if (loading) return <div className="flex min-h-screen items-center justify-center bg-[#f5f3ee] text-sm font-semibold text-black/55">A verificar o acesso…</div>;
   if (!user || (user.role !== "admin" && user.role !== "superadmin")) return <div className="flex min-h-screen items-center justify-center bg-[#f5f3ee] px-5 text-center"><div><h1 className="font-display text-4xl font-medium">Acesso restrito</h1><p className="mt-3 text-sm text-black/55">Esta área está disponível apenas para administradores autenticados.</p><a href="/" className="mt-7 inline-flex rounded-full bg-[#191917] px-5 py-3 text-sm font-bold text-white">Voltar à loja</a></div></div>;
@@ -219,14 +313,14 @@ export default function Admin() {
       <aside className={`fixed inset-y-0 left-0 z-40 w-[260px] border-r border-black/10 bg-[#191917] p-6 text-white transition-transform lg:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex items-center justify-between"><a href="/" className="font-display text-[26px] font-bold tracking-[-0.08em]">vend<span className="text-[#e95735]">o</span>ra<span className="text-[#e95735]">.</span></a><button onClick={() => setSidebarOpen(false)} className="rounded-full p-2 hover:bg-white/10 lg:hidden"><X className="h-5 w-5" /></button></div>
         <div className="mt-14"><p className="mb-4 px-3 text-[10px] font-bold uppercase tracking-[0.22em] text-white/35">Gestão da loja</p><nav className="space-y-1">{navItems.map(([label, Icon]) => <button key={label} onClick={() => selectSection(label)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold transition ${active === label ? "bg-[#e95735] text-white" : "text-white/55 hover:bg-white/8 hover:text-white"}`}><Icon className="h-4 w-4" />{label}{label === "Encomendas" && <span className="ml-auto rounded-full bg-white/10 px-2 py-0.5 text-[10px]">12</span>}</button>)}</nav></div>
-        <div className="absolute bottom-6 left-6 right-6 rounded-2xl border border-white/10 bg-white/5 p-4"><div className="mb-3 flex items-center gap-2 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-[#76d19c]" /> Loja online</div><p className="text-xs leading-5 text-white/45">As alterações ficam guardadas neste navegador.</p></div>
+        <div className="absolute bottom-6 left-6 right-6 rounded-2xl border border-white/10 bg-white/5 p-4"><div className="mb-3 flex items-center gap-2 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-[#76d19c]" /> Loja online</div><p className="text-xs leading-5 text-white/45">Produtos e alterações do catálogo são sincronizados com a loja.</p></div>
       </aside>
 
       <div className="lg:pl-[260px]"><header className="sticky top-0 z-30 flex h-[76px] items-center justify-between border-b border-black/10 bg-[#f5f3ee]/90 px-5 backdrop-blur-xl sm:px-8"><div className="flex items-center gap-4"><button onClick={() => setSidebarOpen(true)} className="rounded-full p-2 hover:bg-black/5 lg:hidden"><Menu /></button><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#e95735]">Back office</p><h1 className="font-display text-xl font-semibold tracking-tight">{active}</h1></div></div><div className="flex items-center gap-4"><a href="/" className="hidden text-xs font-bold text-black/45 hover:text-black sm:block">Ver loja <ChevronRight className="inline h-3 w-3" /></a><div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e7c3b8] text-xs font-bold">SD</div></div></header>
 
         <main className="mx-auto max-w-[1400px] px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
           {active === "Visão geral" && <Overview products={products} orders={orders} published={published} onTogglePublished={() => setPublished((value) => !value)} onSection={selectSection} />}
-          {active === "Produtos" && <ProductManager products={products} showForm={showProductForm} setShowForm={setShowProductForm} form={productForm} setForm={setProductForm} onSave={saveProduct} onCancel={resetProductForm} onEdit={editProduct} onToggle={toggleProductStatus} onDelete={(id) => setProducts((current) => current.filter((product) => product.id !== id))} />}
+          {active === "Produtos" && <ProductManager products={products} showForm={showProductForm} setShowForm={setShowProductForm} form={productForm} setForm={setProductForm} onSave={saveProduct} onCancel={resetProductForm} onEdit={editProduct} onToggle={toggleProductStatus} onDelete={(id) => { setProducts((current) => current.filter((product) => product.id !== id)); void adminSupabaseRequest(`/rest/v1/products?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" }).catch(error => console.error("[Admin] Falha ao apagar produto.", error)); }} />}
           {active === "Conteúdo visual" && <MediaManager media={media} fileInput={fileInput} onUpload={handleUpload} onRemove={removeMedia} published={published} onTogglePublished={() => setPublished((value) => !value)} />}
           {active === "Encomendas" && <OrderManager orders={orders} onStatusChange={(id, status) => setOrders((current) => current.map((order) => order.id === id ? { ...order, status } : order))} />}
           {active === "Clientes" && <CustomerManager orders={orders} />}
