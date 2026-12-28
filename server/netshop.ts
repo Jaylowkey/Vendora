@@ -88,7 +88,7 @@ async function netshopRequest<T>(path: string, init: RequestInit = {}): Promise<
 
 function normalizePhone(value: string) {
   const digits = value.replace(/\D/g, "");
-  const local = digits.startsWith("258") ? digits.slice(3) : digits.replace(/^0/, "");
+  const local = digits.startsWith("00258") ? digits.slice(5) : digits.startsWith("258") ? digits.slice(3) : digits.replace(/^0/, "");
   if (!/^\d{9}$/.test(local)) throw new Error("Introduza um número moçambicano válido.");
   return `+258${local}`;
 }
