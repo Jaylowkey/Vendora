@@ -28,8 +28,8 @@ type Product = {
 };
 
 const defaultProducts: Product[] = [
-  { id: "a1000000-0000-4000-8000-000000000001", name: "Óleo Cresce & Brilha", category: "Haircare", price: 24.9, oldPrice: 29.9, image: "/manus-storage/public/async-images/dSd9bm1QnqM4Qxf3YyYd9G/image-2.webp", tag: "Mais vendido", tone: "bg-[#ead7cc]" },
-  { id: "a1000000-0000-4000-8000-000000000002", name: "Creme Firmeza 02", category: "Skincare", price: 32, image: "/manus-storage/public/async-images/dSd9bm1QnqM4Qxf3YyYd9G/image-3.webp", tag: "Novo", tone: "bg-[#eadfd4]" },
+  { id: "a1000000-0000-4000-8000-000000000001", name: "Óleo Cresce & Brilha", category: "Haircare", price: 24.9, oldPrice: 29.9, image: "https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?w=900&q=85", tag: "Mais vendido", tone: "bg-[#ead7cc]" },
+  { id: "a1000000-0000-4000-8000-000000000002", name: "Creme Firmeza 02", category: "Skincare", price: 32, image: "https://images.unsplash.com/photo-1601049541289-9b1b7bbbfe19?w=900&q=85", tag: "Novo", tone: "bg-[#eadfd4]" },
   { id: "a1000000-0000-4000-8000-000000000003", name: "Óleo Barba Forte", category: "Barbear", price: 19.9, image: "https://images.unsplash.com/photo-1621605815971-fbc98d665033?w=900&q=85", tag: "Novo", tone: "bg-[#ded7cb]" },
   { id: "a1000000-0000-4000-8000-000000000004", name: "Bálsamo Lábios Glow", category: "Lábios", price: 14.5, image: "https://images.unsplash.com/photo-1586495777744-4413f21062fa?w=900&q=85", tag: "Edição limitada", tone: "bg-[#ead3d0]" },
 ];
@@ -178,7 +178,7 @@ export default function Home() {
             <div className="mt-16 flex items-center gap-4 text-xs font-semibold uppercase tracking-[0.15em] text-black/45"><div className="flex -space-x-2"><span className="h-8 w-8 rounded-full border-2 border-[#f8f6f1] bg-[#d3a88c]" /><span className="h-8 w-8 rounded-full border-2 border-[#f8f6f1] bg-[#9caf9a]" /><span className="h-8 w-8 rounded-full border-2 border-[#f8f6f1] bg-[#c8b9cc]" /></div> +2.400 pessoas já escolheram diferente</div>
           </div>
           <div className="relative min-h-[470px] overflow-hidden rounded-[2rem] bg-[#d8d0c1] lg:min-h-[650px]">
-            {managedMedia[0]?.type === "video" ? <video src={managedMedia[0].url} autoPlay loop playsInline controls className="h-full w-full object-cover" /> : <img src={managedMedia[0]?.url || "/manus-storage/public/async-images/dSd9bm1QnqM4Qxf3YyYd9G/image-1.webp"} alt={managedMedia[0]?.name || "Campanha de beleza Vendora"} className="h-full w-full object-cover object-center transition duration-700 hover:scale-[1.03]" />}
+            {managedMedia[0]?.type === "video" ? <video src={managedMedia[0].url} autoPlay loop playsInline controls className="h-full w-full object-cover" /> : <img src={managedMedia[0]?.url || "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=1200&q=85"} alt={managedMedia[0]?.name || "Campanha de beleza Vendora"} className="h-full w-full object-cover object-center transition duration-700 hover:scale-[1.03]" />}
             <div className="absolute bottom-5 left-5 right-5 flex items-end justify-between text-white"><div><p className="text-xs font-bold uppercase tracking-[0.2em]">Ritual 01</p><p className="mt-1 font-display text-2xl font-semibold tracking-tight">Cabelo com vida</p></div><span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/90 text-black backdrop-blur"><ArrowRight className="h-5 w-5 -rotate-45" /></span></div>
           </div>
         </section>
