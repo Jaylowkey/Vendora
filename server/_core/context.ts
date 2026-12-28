@@ -1,5 +1,17 @@
 import type { CreateExpressContextOptions } from "@trpc/server/adapters/express";
-import type { AuthenticatedUser } from "./sdk";
+
+export type AuthenticatedUser = {
+  id: number;
+  openId: string;
+  name: string;
+  email: string | null;
+  loginMethod: string | null;
+  teamRole: string | null;
+  role: "user" | "admin" | "superadmin";
+  createdAt: Date;
+  updatedAt: Date;
+  lastSignedIn: Date;
+};
 
 export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
@@ -37,12 +49,11 @@ export async function createContext(opts: CreateExpressContextOptions): Promise<
           createdAt: authUser.created_at ? new Date(authUser.created_at) : now,
           updatedAt: now,
           lastSignedIn: authUser.last_sign_in_at ? new Date(authUser.last_sign_in_at) : now,
-        } as AuthenticatedUser;
+        };
       }
     } catch (error) {
       console.warn("[Auth] Supabase session validation failed", error instanceof Error ? error.message : "unknown error");
     }
   }
-
   return { req: opts.req, res: opts.res, user };
 }
