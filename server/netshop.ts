@@ -61,7 +61,11 @@ async function supabaseRequest<T>(path: string, init: RequestInit = {}): Promise
   return data as T;
 }
 
-export function assertNetshopConfigured() {\n  netshopConfig();\n}\n\nfunction netshopConfig() {
+export function assertNetshopConfigured() {
+  netshopConfig();
+}
+
+function netshopConfig() {
   const apiKey = process.env.NETSHOP_API_KEY?.trim() || "";
   const walletId = process.env.NETSHOP_WALLET_ID?.trim() || "";
   const baseUrl = (process.env.NETSHOP_API_BASE_URL || "https://www.netshop.co.mz/api/v1").replace(/\/+$/, "");
