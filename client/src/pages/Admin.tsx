@@ -183,7 +183,9 @@ export default function Admin() {
   const [catalogReady, setCatalogReady] = useState(false);
   const [media, setMedia] = useState<MediaItem[]>(() => readStorage("vendora_admin_media", []));
   const [orders, setOrders] = useState<Order[]>(() => readStorage<Order[]>("vendora_admin_orders", defaultOrders).filter((order) => !["VD-1048", "VD-1047", "VD-1046"].includes(order.id)));
+  const [ordersReady, setOrdersReady] = useState(false);
   const [settings, setSettings] = useState<StoreSettings>(() => readStorage("vendora_admin_settings", defaultSettings));
+  const [settingsReady, setSettingsReady] = useState(false);
   const [showProductForm, setShowProductForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [productForm, setProductForm] = useState({ name: "", type: "Skincare", price: "", tag: "Novo", image: "" });
@@ -237,6 +239,77 @@ export default function Admin() {
     return () => { active = false; };
   }, [user?.id]);
 
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    async function loadOrders() {
+      try {
+        const rows = await adminSupabaseRequest<Array<{
+          reference: string; customer_name: string; province: string; city: string; bairro: string;
+          amount: number | string; payment_method: string; payment_status: string; order_status: string;
+        }>>("/rest/v1/orders?select=reference,customer_name,province,city,bairro,amount,payment_method,payment_status,order_status&order=created_at.desc");
+        if (!active) return;
+        setOrders(rows.map(row => ({
+          id: row.reference,
+          customer: row.customer_name,
+          location: [row.bairro, row.city, row.province].filter(Boolean).join(", "),
+          total: `${Number(row.amount).toFixed(2)} MZN`,
+          method: row.payment_method === "emola" ? "e-Mola" : "M-Pesa",
+          status: row.order_status === "preparing" ? "Em preparação" : row.payment_status === "completed" ? "Pago" : "Novo",
+        })));
+      } catch (error) {
+        console.error("[Admin] Não foi possível carregar as encomendas.", error);
+      } finally {
+        if (active) setOrdersReady(true);
+      }
+    }
+    void loadOrders();
+    return () => { active = false; };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    async function loadSettings() {
+      try {
+        const rows = await adminSupabaseRequest<Array<{
+          store_name: string; whatsapp: string | null; contact_email: string | null;
+          currency: string; featured_product_id: string | null;
+        }>>("/rest/v1/store_settings?select=store_name,whatsapp,contact_email,currency,featured_product_id&limit=1");
+        if (active && rows[0]) setSettings({
+          storeName: rows[0].store_name || "",
+          whatsapp: rows[0].whatsapp || "",
+          email: rows[0].contact_email || "",
+          currency: rows[0].currency || "MZN",
+          featuredProductId: rows[0].featured_product_id || "",
+        });
+      } catch (error) {
+        console.error("[Admin] Não foi possível carregar as definições.", error);
+      } finally {
+        if (active) setSettingsReady(true);
+      }
+    }
+    void loadSettings();
+    return () => { active = false; };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user || !settingsReady) return;
+    void adminSupabaseRequest("/rest/v1/store_settings?on_conflict=id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({
+        id: true,
+        store_name: settings.storeName || "Vendora",
+        whatsapp: settings.whatsapp || null,
+        contact_email: settings.email || null,
+        currency: "MZN",
+        featured_product_id: settings.featuredProductId || null,
+        updated_at: new Date().toISOString(),
+      }),
+    }).catch(error => console.error("[Admin] Falha ao guardar definições.", error));
+  }, [settings, settingsReady, user?.id]);
+
   // Every catalogue edit is persisted centrally, not only in this browser.
   useEffect(() => {
     if (!user || !catalogReady) return;
@@ -286,6 +359,20 @@ export default function Admin() {
     setProducts((current) => current.map((product) => product.id === id ? { ...product, status: product.status === "Publicado" ? "Rascunho" : "Publicado" } : product));
   }
 
+  function changeOrderStatus(reference: string, status: Order["status"]) {
+    setOrders(current => current.map(order => order.id === reference ? { ...order, status } : order));
+    const orderStatus = status === "Em preparação" ? "preparing" : status === "Pago" ? "confirmed" : "new";
+    void adminSupabaseRequest(`/rest/v1/orders?reference=eq.${encodeURIComponent(reference)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        order_status: orderStatus,
+        ...(status === "Pago" ? { payment_status: "completed" } : {}),
+        updated_at: new Date().toISOString(),
+      }),
+    }).catch(error => console.error("[Admin] Falha ao actualizar encomenda.", error));
+  }
+
   function handleUpload(file?: File) {
     if (!file) return;
     if (file.type.startsWith("video") && file.size > 2_000_000) {
@@ -322,7 +409,7 @@ export default function Admin() {
           {active === "Visão geral" && <Overview products={products} orders={orders} published={published} onTogglePublished={() => setPublished((value) => !value)} onSection={selectSection} />}
           {active === "Produtos" && <ProductManager products={products} showForm={showProductForm} setShowForm={setShowProductForm} form={productForm} setForm={setProductForm} onSave={saveProduct} onCancel={resetProductForm} onEdit={editProduct} onToggle={toggleProductStatus} onDelete={(id) => { setProducts((current) => current.filter((product) => product.id !== id)); void adminSupabaseRequest(`/rest/v1/products?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" }).catch(error => console.error("[Admin] Falha ao apagar produto.", error)); }} />}
           {active === "Conteúdo visual" && <MediaManager media={media} fileInput={fileInput} onUpload={handleUpload} onRemove={removeMedia} published={published} onTogglePublished={() => setPublished((value) => !value)} />}
-          {active === "Encomendas" && <OrderManager orders={orders} onStatusChange={(id, status) => setOrders((current) => current.map((order) => order.id === id ? { ...order, status } : order))} />}
+          {active === "Encomendas" && <OrderManager orders={orders} onStatusChange={changeOrderStatus} />}
           {active === "Clientes" && <CustomerManager orders={orders} />}
           {active === "Definições" && <SettingsManager settings={settings} products={products} onSave={setSettings} />}
         </main>
