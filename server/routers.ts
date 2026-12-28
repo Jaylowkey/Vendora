@@ -31,7 +31,10 @@ export const appRouter = router({
         method: z.enum(["mpesa", "emola"]),
       }))
       .mutation(async ({ input }) => {
-        try { assertNetshopConfigured(); } catch {\n          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O pagamento ainda não está disponível. Tente novamente mais tarde." });\n        }\n        let order: Awaited<ReturnType<typeof createOrder>>;
+        try { assertNetshopConfigured(); } catch {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O pagamento ainda não está disponível. Tente novamente mais tarde." });
+        }
+        let order: Awaited<ReturnType<typeof createOrder>>;
         try {
           order = await createOrder({
             customerName: input.name,
