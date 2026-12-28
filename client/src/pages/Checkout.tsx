@@ -36,7 +36,7 @@ export default function Checkout() {
   const mutation = trpc.checkout.createPayment.useMutation();
   const paymentStatusQuery = trpc.checkout.paymentStatus.useQuery(
     { reference: paymentReference ?? "pending" },
-    { enabled: Boolean(paymentReference), refetchInterval: 3000 },
+    { enabled: Boolean(paymentReference), refetchInterval: 7000 },
   );
 
   useEffect(() => {
