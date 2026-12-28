@@ -104,6 +104,7 @@ as $$
 declare
   v_event_id uuid;
   v_status text;
+  v_updated integer;
 begin
   if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
     raise exception 'service_role_required' using errcode = '42501';
@@ -121,19 +122,27 @@ begin
   if v_event_id is null then return false; end if;
 
   update public.orders
-  set payment_status = case v_status when 'paid' then 'completed' when 'failed' then 'failed' else 'pending' end,
+  set payment_status = case
+        when payment_status <> 'pending' then payment_status
+        when v_status = 'paid' then 'completed'
+        when v_status = 'failed' then 'failed'
+        else 'pending'
+      end,
       payment_id = coalesce(nullif(p_payment_id,''), payment_id),
-      order_status = case v_status when 'paid' then 'confirmed' when 'failed' then order_status else order_status end,
+      order_status = case
+        when payment_status = 'pending' and v_status = 'paid' then 'confirmed'
+        else order_status
+      end,
       updated_at = now()
-  where payment_status = 'pending'
-    and ((p_order_reference is not null and reference = p_order_reference)
-      or (p_payment_id is not null and payment_id = p_payment_id));
+  where (p_order_reference is not null and reference = p_order_reference)
+     or (p_payment_id is not null and payment_id = p_payment_id);
+  get diagnostics v_updated = row_count;
+  if v_updated = 0 then raise exception 'order_not_found'; end if;
 
   update public.payment_webhook_events set processed_at = now() where id = v_event_id;
   return true;
 end;
 $$;
-
 revoke all on function public.create_checkout_order(text,jsonb,jsonb,text,numeric) from public, anon, authenticated;
 grant execute on function public.create_checkout_order(text,jsonb,jsonb,text,numeric) to service_role;
 revoke all on function public.process_netshop_webhook(text,text,text,text,text,jsonb) from public, anon, authenticated;
