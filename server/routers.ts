@@ -2,7 +2,7 @@ import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { createNetshopCharge, createOrder, getOrderPaymentStatus, updateOrderPayment } from "./netshop";
+import { assertNetshopConfigured, createNetshopCharge, createOrder, getOrderPaymentStatus } from "./netshop";
 
 export const appRouter = router({
   system: systemRouter,
@@ -31,7 +31,7 @@ export const appRouter = router({
         method: z.enum(["mpesa", "emola"]),
       }))
       .mutation(async ({ input }) => {
-        let order: Awaited<ReturnType<typeof createOrder>>;
+        try { assertNetshopConfigured(); } catch {\n          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O pagamento ainda não está disponível. Tente novamente mais tarde." });\n        }\n        let order: Awaited<ReturnType<typeof createOrder>>;
         try {
           order = await createOrder({
             customerName: input.name,
@@ -77,7 +77,29 @@ export const appRouter = router({
                 : "Pedido de pagamento enviado. Confirme a operação no seu telemóvel.",
           };
         } catch (error) {
-          await updateOrderPayment(order.reference, undefined, "failed").catch(() => {});
+          // A timeout is ambiguous: the provider may have received the request.
+          // Reconcile by the order reference before telling the customer to retry.
+          try {
+            const reconciled = await getOrderPaymentStatus(order.reference);
+            if (reconciled === "pending") {
+              return {
+                reference: order.reference,
+                trackingNumber: order.tracking_number,
+                status: "pending" as const,
+                message: "Pedido de pagamento enviado. Confirme no seu telemóvel e aguarde a actualização.",
+              };
+            }
+            if (reconciled === "completed") {
+              return {
+                reference: order.reference,
+                trackingNumber: order.tracking_number,
+                status: "completed" as const,
+                message: "Pagamento confirmado. A sua encomenda foi registada.",
+              };
+            }
+          } catch {
+            // Do not expose provider or infrastructure details to the customer.
+          }
           const message = error instanceof Error ? error.message : "";
           throw new TRPCError({
             code: "BAD_GATEWAY",
