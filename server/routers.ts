@@ -1,5 +1,3 @@
-import { COOKIE_NAME } from "@shared/const";
-import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
@@ -10,11 +8,7 @@ export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
-    logout: publicProcedure.mutation(({ ctx }) => {
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      return { success: true } as const;
-    }),
+    logout: publicProcedure.mutation(() => ({ success: true } as const)),
   }),
   checkout: router({
     createPayment: publicProcedure
@@ -62,7 +56,6 @@ export const appRouter = router({
           console.error("[Checkout] order creation failed", message.slice(0, 120));
           throw new TRPCError({ code: "BAD_REQUEST", message: clientMessage });
         }
-
         try {
           const payment = await createNetshopCharge({
             amount: Number(order.amount),
