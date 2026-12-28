@@ -1,5 +1,17 @@
 alter table public.payment_webhook_events alter column provider set default 'netshop';
 
+-- Seed the original public catalogue so the store and checkout work on a fresh database.
+insert into public.products (id,slug,name,description,category,price,image_url,tag,stock,is_published,sort_order)
+values
+('a1000000-0000-4000-8000-000000000001','oleo-cresce-brilha','Óleo Cresce & Brilha','Cuidado capilar para nutrir e dar brilho.','Haircare',24.90,'https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?w=900&q=85','Mais vendido',100,true,1),
+('a1000000-0000-4000-8000-000000000002','creme-firmeza-02','Creme Firmeza 02','Cuidado diário para a pele.','Skincare',32.00,'https://images.unsplash.com/photo-1601049541289-9b1b7bbbfe19?w=900&q=85','Novo',100,true,2),
+('a1000000-0000-4000-8000-000000000003','oleo-barba-forte','Óleo Barba Forte','Óleo de cuidado para a barba.','Barbear',19.90,'https://images.unsplash.com/photo-1621605815971-fbc98d665033?w=900&q=85','Novo',100,true,3),
+('a1000000-0000-4000-8000-000000000004','balsamo-labios-glow','Bálsamo Lábios Glow','Bálsamo hidratante para os lábios.','Lábios',14.50,'https://images.unsplash.com/photo-1586495777744-4413f21062fa?w=900&q=85','Edição limitada',100,true,4)
+on conflict (id) do update set
+  slug=excluded.slug,name=excluded.name,description=excluded.description,category=excluded.category,
+  price=excluded.price,image_url=excluded.image_url,tag=excluded.tag,
+  is_published=excluded.is_published,sort_order=excluded.sort_order;
+
 create or replace function public.create_checkout_order(
   p_reference text,
   p_order jsonb,
