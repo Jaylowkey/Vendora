@@ -183,7 +183,6 @@ export default function Admin() {
   const [catalogReady, setCatalogReady] = useState(false);
   const [media, setMedia] = useState<MediaItem[]>(() => readStorage("vendora_admin_media", []));
   const [orders, setOrders] = useState<Order[]>(() => readStorage<Order[]>("vendora_admin_orders", defaultOrders).filter((order) => !["VD-1048", "VD-1047", "VD-1046"].includes(order.id)));
-  const [ordersReady, setOrdersReady] = useState(false);
   const [settings, setSettings] = useState<StoreSettings>(() => readStorage("vendora_admin_settings", defaultSettings));
   const [settingsReady, setSettingsReady] = useState(false);
   const [showProductForm, setShowProductForm] = useState(false);
@@ -260,7 +259,7 @@ export default function Admin() {
       } catch (error) {
         console.error("[Admin] Não foi possível carregar as encomendas.", error);
       } finally {
-        if (active) setOrdersReady(true);
+        // Keep the current view usable if the orders endpoint is temporarily unavailable.
       }
     }
     void loadOrders();
