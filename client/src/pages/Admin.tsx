@@ -46,6 +46,7 @@ type Order = {
   total: string;
   method: "M-Pesa" | "e-Mola";
   status: "Novo" | "Pago" | "Em preparação";
+  paid?: boolean;
 };
 
 type StoreSettings = {
@@ -255,6 +256,7 @@ export default function Admin() {
           total: `${Number(row.amount).toFixed(2)} MZN`,
           method: row.payment_method === "emola" ? "e-Mola" : "M-Pesa",
           status: row.order_status === "preparing" ? "Em preparação" : row.payment_status === "completed" ? "Pago" : "Novo",
+          paid: row.payment_status === "completed",
         })));
       } catch (error) {
         console.error("[Admin] Não foi possível carregar as encomendas.", error);
@@ -359,16 +361,18 @@ export default function Admin() {
   }
 
   function changeOrderStatus(reference: string, status: Order["status"]) {
+    const currentOrder = orders.find(order => order.id === reference);
+    if (status === "Pago") return; // Payment confirmation is controlled by the signed server webhook.
+    if (status === "Em preparação" && !currentOrder?.paid) {
+      window.alert("A encomenda só pode entrar em preparação depois da confirmação do pagamento.");
+      return;
+    }
     setOrders(current => current.map(order => order.id === reference ? { ...order, status } : order));
-    const orderStatus = status === "Em preparação" ? "preparing" : status === "Pago" ? "confirmed" : "new";
+    const orderStatus = status === "Em preparação" ? "preparing" : "new";
     void adminSupabaseRequest(`/rest/v1/orders?reference=eq.${encodeURIComponent(reference)}`, {
       method: "PATCH",
       headers: { Prefer: "return=minimal" },
-      body: JSON.stringify({
-        order_status: orderStatus,
-        ...(status === "Pago" ? { payment_status: "completed" } : {}),
-        updated_at: new Date().toISOString(),
-      }),
+      body: JSON.stringify({ order_status: orderStatus, updated_at: new Date().toISOString() }),
     }).catch(error => console.error("[Admin] Falha ao actualizar encomenda.", error));
   }
 
@@ -436,7 +440,7 @@ function MediaManager({ media, fileInput, onUpload, onRemove, published, onToggl
 }
 
 function OrderManager({ orders, onStatusChange }: { orders: Order[]; onStatusChange: (id: string, status: Order["status"]) => void }) {
-  return <><div className="mb-8"><p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-[#e95735]">Operação</p><h2 className="font-display text-4xl font-medium tracking-[-0.06em]">Encomendas</h2><p className="mt-3 text-sm text-black/50">Acompanhe pagamentos e preparação de pedidos.</p></div><div className="overflow-x-auto rounded-2xl border border-black/10 bg-white"><table className="w-full min-w-[760px] text-left"><thead><tr className="border-b border-black/10 text-[10px] font-bold uppercase tracking-wider text-black/40"><th className="p-5">Pedido</th><th className="p-5">Cliente</th><th className="p-5">Localização</th><th className="p-5">Total</th><th className="p-5">Pagamento</th><th className="p-5">Estado</th></tr></thead><tbody>{orders.map((order) => <tr key={order.id} className="border-b border-black/5 last:border-0"><td className="p-5 text-sm font-bold">{order.id}</td><td className="p-5 text-sm">{order.customer}</td><td className="p-5 text-xs text-black/50">{order.location}</td><td className="p-5 text-sm font-semibold">{order.total}</td><td className="p-5 text-xs font-bold">{order.method}</td><td className="p-5"><select value={order.status} onChange={(event) => onStatusChange(order.id, event.target.value as Order["status"])} className={`rounded-full border-0 px-3 py-2 text-[10px] font-bold outline-none ${order.status === "Pago" ? "bg-[#e3f3e8] text-[#3d9463]" : order.status === "Em preparação" ? "bg-[#e9e3d8] text-black/65" : "bg-[#fff0ed] text-[#a13c27]"}`}><option>Novo</option><option>Pago</option><option>Em preparação</option></select></td></tr>)}</tbody></table></div></>;
+  return <><div className="mb-8"><p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-[#e95735]">Operação</p><h2 className="font-display text-4xl font-medium tracking-[-0.06em]">Encomendas</h2><p className="mt-3 text-sm text-black/50">Acompanhe pagamentos e preparação de pedidos.</p></div><div className="overflow-x-auto rounded-2xl border border-black/10 bg-white"><table className="w-full min-w-[760px] text-left"><thead><tr className="border-b border-black/10 text-[10px] font-bold uppercase tracking-wider text-black/40"><th className="p-5">Pedido</th><th className="p-5">Cliente</th><th className="p-5">Localização</th><th className="p-5">Total</th><th className="p-5">Pagamento</th><th className="p-5">Estado</th></tr></thead><tbody>{orders.map((order) => <tr key={order.id} className="border-b border-black/5 last:border-0"><td className="p-5 text-sm font-bold">{order.id}</td><td className="p-5 text-sm">{order.customer}</td><td className="p-5 text-xs text-black/50">{order.location}</td><td className="p-5 text-sm font-semibold">{order.total}</td><td className="p-5 text-xs font-bold">{order.method}</td><td className="p-5"><select value={order.status} onChange={(event) => onStatusChange(order.id, event.target.value as Order["status"])} className={`rounded-full border-0 px-3 py-2 text-[10px] font-bold outline-none ${order.status === "Pago" ? "bg-[#e3f3e8] text-[#3d9463]" : order.status === "Em preparação" ? "bg-[#e9e3d8] text-black/65" : "bg-[#fff0ed] text-[#a13c27]"}`}><option>Novo</option><option value="Pago" disabled>Pago</option><option>Em preparação</option></select></td></tr>)}</tbody></table></div></>;
 }
 
 function CustomerManager({ orders }: { orders: Order[] }) {
