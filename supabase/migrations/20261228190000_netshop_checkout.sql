@@ -1,5 +1,8 @@
 alter table public.payment_webhook_events alter column provider set default 'netshop';
 
+create index if not exists order_items_product_id_idx on public.order_items(product_id);
+create index if not exists store_settings_featured_product_id_idx on public.store_settings(featured_product_id);
+
 -- Seed the original public catalogue so the store and checkout work on a fresh database.
 insert into public.products (id,slug,name,description,category,price,image_url,tag,stock,is_published,sort_order)
 values
