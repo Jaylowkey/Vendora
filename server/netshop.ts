@@ -194,7 +194,15 @@ export async function getOrderPaymentStatus(reference: string): Promise<PaymentS
     const status: PaymentStatus = remote.status === "paid" ? "completed" : remote.status === "failed" ? "failed" : "pending";
     if (status !== "pending") await updateOrderPayment(reference, order.payment_id || undefined, status);
     return status;
-  } catch {
+  } catch (error) {
+    if (error instanceof NetShopApiError && error.status === 404) {
+      await updateOrderPayment(reference, order.payment_id || undefined, "failed");
+      return "failed";
+    }
+    if (error instanceof NetShopApiError && (error.status === 401 || error.status === 403)) {
+      throw new Error("A configuração do serviço de pagamentos precisa de ser verificada.");
+    }
+    // A timeout or network error is not proof that the customer was not charged.
     return order.payment_status;
   }
 }
