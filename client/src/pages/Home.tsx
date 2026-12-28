@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabaseAuth";
 import {
   ArrowRight,
   Check,
@@ -27,10 +28,10 @@ type Product = {
 };
 
 const defaultProducts: Product[] = [
-  { id: "1", name: "Óleo Cresce & Brilha", category: "Haircare", price: 24.9, oldPrice: 29.9, image: "/manus-storage/public/async-images/dSd9bm1QnqM4Qxf3YyYd9G/image-2.webp", tag: "Mais vendido", tone: "bg-[#ead7cc]" },
-  { id: "2", name: "Creme Firmeza 02", category: "Skincare", price: 32, image: "/manus-storage/public/async-images/dSd9bm1QnqM4Qxf3YyYd9G/image-3.webp", tag: "Novo", tone: "bg-[#eadfd4]" },
-  { id: "3", name: "Óleo Barba Forte", category: "Barbear", price: 19.9, image: "https://images.unsplash.com/photo-1621605815971-fbc98d665033?w=900&q=85", tag: "Novo", tone: "bg-[#ded7cb]" },
-  { id: "4", name: "Bálsamo Lábios Glow", category: "Lábios", price: 14.5, image: "https://images.unsplash.com/photo-1586495777744-4413f21062fa?w=900&q=85", tag: "Edição limitada", tone: "bg-[#ead3d0]" },
+  { id: "a1000000-0000-4000-8000-000000000001", name: "Óleo Cresce & Brilha", category: "Haircare", price: 24.9, oldPrice: 29.9, image: "/manus-storage/public/async-images/dSd9bm1QnqM4Qxf3YyYd9G/image-2.webp", tag: "Mais vendido", tone: "bg-[#ead7cc]" },
+  { id: "a1000000-0000-4000-8000-000000000002", name: "Creme Firmeza 02", category: "Skincare", price: 32, image: "/manus-storage/public/async-images/dSd9bm1QnqM4Qxf3YyYd9G/image-3.webp", tag: "Novo", tone: "bg-[#eadfd4]" },
+  { id: "a1000000-0000-4000-8000-000000000003", name: "Óleo Barba Forte", category: "Barbear", price: 19.9, image: "https://images.unsplash.com/photo-1621605815971-fbc98d665033?w=900&q=85", tag: "Novo", tone: "bg-[#ded7cb]" },
+  { id: "a1000000-0000-4000-8000-000000000004", name: "Bálsamo Lábios Glow", category: "Lábios", price: 14.5, image: "https://images.unsplash.com/photo-1586495777744-4413f21062fa?w=900&q=85", tag: "Edição limitada", tone: "bg-[#ead3d0]" },
 ];
 
 type ManagedProduct = { id: string; name: string; type: string; price: string; status: "Publicado" | "Rascunho"; tag: string; image: string };
@@ -75,9 +76,41 @@ function loadStoreSettings(): ManagedSettings {
 const formatPrice = (value: number) => `${value.toFixed(2).replace(".", ",")} MZN`;
 
 export default function Home() {
-  const [products] = useState<Product[]>(loadStoreProducts);
+  const [products, setProducts] = useState<Product[]>(loadStoreProducts);
   const [managedMedia] = useState<ManagedMedia[]>(loadStoreMedia);
   const [managedSettings] = useState<ManagedSettings>(loadStoreSettings);
+
+  useEffect(() => {
+    let active = true;
+    async function loadPublishedProducts() {
+      try {
+        const response = await fetch(
+          `${SUPABASE_URL}/rest/v1/products?select=id,name,category,price,compare_at_price,image_url,tag,is_published,sort_order&is_published=eq.true&order=sort_order.asc`,
+          { headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}` } },
+        );
+        if (!response.ok) throw new Error(`HTTP_${response.status}`);
+        const rows = await response.json() as Array<{
+          id: string; name: string; category: string; price: number | string;
+          compare_at_price: number | string | null; image_url: string | null; tag: string | null;
+        }>;
+        if (!active || !rows.length) return;
+        setProducts(rows.map((product, index) => ({
+          id: product.id,
+          name: product.name,
+          category: product.category,
+          price: Number(product.price),
+          oldPrice: product.compare_at_price == null ? undefined : Number(product.compare_at_price),
+          image: product.image_url || "",
+          tag: product.tag || "Novo",
+          tone: index % 2 === 0 ? "bg-[#ead7cc]" : "bg-[#eadfd4]",
+        })));
+      } catch (error) {
+        console.warn("[Store] Não foi possível actualizar o catálogo.", error);
+      }
+    }
+    void loadPublishedProducts();
+    return () => { active = false; };
+  }, []);
   const [activeCategory, setActiveCategory] = useState("Tudo");
   const [cart, setCart] = useState<Product[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
