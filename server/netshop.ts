@@ -2,6 +2,13 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 export type PaymentStatus = "pending" | "completed" | "failed" | "cancelled";
 
+class NetShopApiError extends Error {
+  constructor(readonly status: number, readonly providerCode: string) {
+    super("Payment API request failed");
+    this.name = "NetShopApiError";
+  }
+}
+
 type CheckoutOrderInput = {
   customerName: string;
   phone: string;
@@ -54,7 +61,7 @@ async function supabaseRequest<T>(path: string, init: RequestInit = {}): Promise
   return data as T;
 }
 
-function netshopConfig() {
+export function assertNetshopConfigured() {\n  netshopConfig();\n}\n\nfunction netshopConfig() {
   const apiKey = process.env.NETSHOP_API_KEY?.trim() || "";
   const walletId = process.env.NETSHOP_WALLET_ID?.trim() || "";
   const baseUrl = (process.env.NETSHOP_API_BASE_URL || "https://www.netshop.co.mz/api/v1").replace(/\/+$/, "");
