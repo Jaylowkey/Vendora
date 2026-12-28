@@ -11,7 +11,7 @@ A linguagem usa pele luminosa, materiais tácteis, fundos quentes e produto apre
 2. O carrinho é guardado temporariamente no `sessionStorage` e o cliente entra em `/checkout`.
 3. O formulário recolhe nome, telefone, WhatsApp, email opcional, província, cidade e bairro.
 4. A cidade escolhida actualiza automaticamente o código postal de referência.
-5. O servidor cria um pagamento Payted em MZN para M-Pesa ou e-Mola, usando `PAYTECH_SECRET_KEY` e o endpoint `/api/v1/payments`.
+5. O servidor cria um pagamento Payted em MZN para M-Pesa ou e-Mola, usando `PAYTED_SECRET_KEY` e o endpoint `/api/debit`.
 6. O cliente confirma o pedido no telemóvel; o endpoint `/api/payted/webhook` valida as notificações assinadas.
 
 ## Segurança
