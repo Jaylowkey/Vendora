@@ -34,10 +34,10 @@ export function useAuth(options?: UseAuthOptions) {
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
-    if (!options?.redirectOnUnauthenticated || loading || user || typeof window === "undefined") return;
+    if (!options?.redirectOnUnauthenticated || loading || user || error || typeof window === "undefined") return;
     if (window.location.pathname === options.redirectPath) return;
     window.location.replace(options.redirectPath || "/admin/login");
-  }, [options?.redirectOnUnauthenticated, options?.redirectPath, loading, user]);
+  }, [options?.redirectOnUnauthenticated, options?.redirectPath, loading, user, error]);
 
   return { user, loading, error, isAuthenticated: Boolean(user), refresh, logout };
 }

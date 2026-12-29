@@ -9,7 +9,10 @@ export async function getSupabaseAdminUser(token: string): Promise<VendoraAdminU
   const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}` },
   });
-  if (!response.ok) return null;
+  if (response.status === 401 || response.status === 403) return null;
+  if (!response.ok) {
+    throw new Error(`Não foi possível validar a sessão de administrador (HTTP ${response.status}).`);
+  }
   const user = await response.json();
   const role = user?.app_metadata?.role;
   if (role !== "admin" && role !== "superadmin") return null;
