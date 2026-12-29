@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import PaymentAttemptManager from "@/components/admin/PaymentAttemptManager";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { SUPABASE_ADMIN_TOKEN_KEY, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabaseAuth";
 import {
   BarChart3,
   Check,
+  CreditCard,
   ChevronRight,
   ImagePlus,
   LayoutDashboard,
@@ -47,6 +49,13 @@ type Order = {
   method: "M-Pesa" | "e-Mola";
   status: "Novo" | "Pago" | "Em preparação";
   paid?: boolean;
+  customerKey?: string;
+};
+
+type PaymentAttempt = {
+  id: string; order_reference: string | null; payment_method: "mpesa" | "emola";
+  amount: number | string; status: "attempted" | "pending" | "completed" | "failed";
+  provider_code: string | null; failure_reason: string | null; created_at: string;
 };
 
 type StoreSettings = {
@@ -59,7 +68,7 @@ type StoreSettings = {
 
 const defaultProducts: Product[] = [];
 
-const navItems = [["Visão geral", LayoutDashboard], ["Produtos", Package], ["Conteúdo visual", ImagePlus], ["Encomendas", ShoppingBag], ["Clientes", Users], ["Definições", Settings2]] as const;
+const navItems = [["Visão geral", LayoutDashboard], ["Produtos", Package], ["Conteúdo visual", ImagePlus], ["Encomendas", ShoppingBag], ["Pagamentos", CreditCard], ["Clientes", Users], ["Definições", Settings2]] as const;
 
 const defaultOrders: Order[] = [];
 
@@ -184,6 +193,8 @@ export default function Admin() {
   const [catalogReady, setCatalogReady] = useState(false);
   const [media, setMedia] = useState<MediaItem[]>(() => readStorage("vendora_admin_media", []));
   const [orders, setOrders] = useState<Order[]>(() => readStorage<Order[]>("vendora_admin_orders", defaultOrders).filter((order) => !["VD-1048", "VD-1047", "VD-1046"].includes(order.id)));
+  const [paymentAttempts, setPaymentAttempts] = useState<PaymentAttempt[]>([]);
+  const [historicalCustomerCount, setHistoricalCustomerCount] = useState(2407);
   const [settings, setSettings] = useState<StoreSettings>(() => readStorage("vendora_admin_settings", defaultSettings));
   const [settingsReady, setSettingsReady] = useState(false);
   const [showProductForm, setShowProductForm] = useState(false);
@@ -247,7 +258,8 @@ export default function Admin() {
         const rows = await adminSupabaseRequest<Array<{
           reference: string; customer_name: string; province: string; city: string; bairro: string;
           amount: number | string; payment_method: string; payment_status: string; order_status: string;
-        }>>("/rest/v1/orders?select=reference,customer_name,province,city,bairro,amount,payment_method,payment_status,order_status&order=created_at.desc");
+          email: string | null; phone: string | null;
+        }>>("/rest/v1/orders?select=reference,customer_name,province,city,bairro,amount,payment_method,payment_status,order_status,email,phone&order=created_at.desc");
         if (!active) return;
         setOrders(rows.map(row => ({
           id: row.reference,
@@ -257,6 +269,7 @@ export default function Admin() {
           method: row.payment_method === "emola" ? "e-Mola" : "M-Pesa",
           status: row.order_status === "preparing" ? "Em preparação" : row.payment_status === "completed" ? "Pago" : "Novo",
           paid: row.payment_status === "completed",
+          customerKey: row.email?.trim().toLowerCase() || row.phone?.replace(/\\D/g, "") || undefined,
         })));
       } catch (error) {
         console.error("[Admin] Não foi possível carregar as encomendas.", error);
@@ -265,6 +278,24 @@ export default function Admin() {
       }
     }
     void loadOrders();
+    return () => { active = false; };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    async function loadPaymentData() {
+      try {
+        const [attempts, metrics] = await Promise.all([
+          adminSupabaseRequest<PaymentAttempt[]>("/rest/v1/payment_attempts?select=id,order_reference,payment_method,amount,status,provider_code,failure_reason,created_at&order=created_at.desc&limit=500"),
+          adminSupabaseRequest<Array<{ metric_value: number }>>("/rest/v1/store_metrics?select=metric_value&metric_key=eq.historical_customer_baseline&limit=1"),
+        ]);
+        if (!active) return;
+        setPaymentAttempts(attempts || []);
+        if (metrics[0]?.metric_value != null) setHistoricalCustomerCount(Number(metrics[0].metric_value));
+      } catch (error) { console.error("[Admin] Não foi possível carregar pagamentos/clientes.", error); }
+    }
+    void loadPaymentData();
     return () => { active = false; };
   }, [user?.id]);
 
@@ -410,11 +441,12 @@ export default function Admin() {
       <div className="lg:pl-[260px]"><header className="sticky top-0 z-30 flex h-[76px] items-center justify-between border-b border-black/10 bg-[#f5f3ee]/90 px-5 backdrop-blur-xl sm:px-8"><div className="flex items-center gap-4"><button onClick={() => setSidebarOpen(true)} className="rounded-full p-2 hover:bg-black/5 lg:hidden"><Menu /></button><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#e95735]">Back office</p><h1 className="font-display text-xl font-semibold tracking-tight">{active}</h1></div></div><div className="flex items-center gap-4"><a href="/" className="hidden text-xs font-bold text-black/45 hover:text-black sm:block">Ver loja <ChevronRight className="inline h-3 w-3" /></a><div className="hidden text-right sm:block"><p className="text-xs font-bold">{user.name}</p><p className="text-[10px] text-black/40">{user.email}</p></div><div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e7c3b8] text-xs font-bold">{user.name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase()}</div><button onClick={async () => { await logout(); window.location.replace("/admin/login"); }} className="rounded-full border border-black/15 px-3 py-2 text-[11px] font-bold hover:border-[#e95735] hover:text-[#e95735]">Sair</button></div></header>
 
         <main className="mx-auto max-w-[1400px] px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
-          {active === "Visão geral" && <Overview products={products} orders={orders} published={published} userName={user.name} onTogglePublished={() => setPublished((value) => !value)} onSection={selectSection} />}
+          {active === "Visão geral" && <Overview products={products} orders={orders} published={published} userName={user.name} historicalCustomerCount={historicalCustomerCount} liveCustomerCount={new Set(orders.map(order => order.customerKey || order.customer.trim().toLowerCase() + "|" + order.location.trim().toLowerCase())).size} onTogglePublished={() => setPublished((value) => !value)} onSection={selectSection} />}
           {active === "Produtos" && <ProductManager products={products} showForm={showProductForm} setShowForm={setShowProductForm} form={productForm} setForm={setProductForm} onSave={saveProduct} onCancel={resetProductForm} onEdit={editProduct} onToggle={toggleProductStatus} onDelete={(id) => { setProducts((current) => current.filter((product) => product.id !== id)); void adminSupabaseRequest(`/rest/v1/products?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" }).catch(error => console.error("[Admin] Falha ao apagar produto.", error)); }} />}
           {active === "Conteúdo visual" && <MediaManager media={media} fileInput={fileInput} onUpload={handleUpload} onRemove={removeMedia} published={published} onTogglePublished={() => setPublished((value) => !value)} />}
           {active === "Encomendas" && <OrderManager orders={orders} onStatusChange={changeOrderStatus} />}
-          {active === "Clientes" && <CustomerManager orders={orders} />}
+          {active === "Pagamentos" && <PaymentAttemptManager attempts={paymentAttempts} />}
+          {active === "Clientes" && <CustomerManager orders={orders} historicalCount={historicalCustomerCount} />}
           {active === "Definições" && <SettingsManager settings={settings} products={products} onSave={setSettings} />}
         </main>
       </div>
@@ -422,11 +454,11 @@ export default function Admin() {
   );
 }
 
-function Overview({ products, orders, published, userName, onTogglePublished, onSection }: { products: Product[]; orders: Order[]; published: boolean; userName: string; onTogglePublished: () => void; onSection: (section: string) => void }) {
+function Overview({ products, orders, published, userName, historicalCustomerCount, liveCustomerCount, onTogglePublished, onSection }: { products: Product[]; orders: Order[]; published: boolean; userName: string; historicalCustomerCount: number; liveCustomerCount: number; onTogglePublished: () => void; onSection: (section: string) => void }) {
   const publishedCount = products.filter((product) => product.status === "Publicado").length;
   const paidOrders = orders.filter((order) => order.paid);
   const totalSales = paidOrders.reduce((sum, order) => sum + (Number(order.total.replace(/[^0-9,.-]/g, "").replace(",", ".")) || 0), 0);
-  return <><div className="mb-10 flex flex-col justify-between gap-5 md:flex-row md:items-end"><div><p className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[#e95735]"><Sparkles className="h-3.5 w-3.5" /> Olá, {userName.split(/\s+/)[0]}</p><h2 className="font-display text-4xl font-medium tracking-[-0.06em] sm:text-5xl">A sua loja em movimento.</h2><p className="mt-3 text-sm text-black/50">Gerir produtos, campanhas e conteúdos num só lugar.</p></div><button onClick={() => onSection("Produtos")} className="flex w-fit items-center gap-2 rounded-full bg-[#e95735] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#ca4328]"><Plus className="h-4 w-4" /> Novo produto</button></div><div className="mb-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[["Vendas confirmadas", `${totalSales.toFixed(2).replace(".", ",")} MZN`, paidOrders.length ? `${paidOrders.length} pagamentos confirmados` : "Sem pagamentos confirmados", BarChart3], ["Encomendas", String(orders.length), "Dados reais", ShoppingBag], ["Produtos publicados", String(publishedCount), `${products.length - publishedCount} rascunhos`, Package], ["Visitas à loja", "—", "Sem dados", Users]].map(([label, value, trend, Icon]) => <div key={label as string} className="rounded-2xl border border-black/10 bg-white p-5"><div className="mb-7 flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wider text-black/45">{label as string}</p><Icon className="h-4 w-4 text-[#e95735]" /></div><p className="font-display text-3xl font-semibold tracking-tight">{value as string}</p><p className="mt-2 text-xs font-semibold text-[#3d9463]">{trend as string}</p></div>)}</div><div className="grid gap-6 xl:grid-cols-[1.25fr_0.75fr]"><section className="rounded-2xl border border-black/10 bg-white p-5 sm:p-7"><div className="mb-6 flex items-center justify-between"><div><h3 className="font-display text-xl font-semibold tracking-tight">Produtos recentes</h3><p className="mt-1 text-xs text-black/45">Gerir catálogo e disponibilidade</p></div><button onClick={() => onSection("Produtos")} className="text-xs font-bold text-[#e95735]">Ver todos <ChevronRight className="inline h-3 w-3" /></button></div><div className="space-y-3">{products.slice(0, 4).map((product) => <div key={product.id} className="flex items-center gap-3 rounded-xl bg-[#f8f6f1] p-3"><img src={product.image} alt="" className="h-11 w-11 rounded-xl object-cover" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{product.name}</p><p className="text-xs text-black/45">{product.type} · {product.price}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${product.status === "Publicado" ? "bg-[#e3f3e8] text-[#3d9463]" : "bg-[#f7e7d5] text-[#ab6d2e]"}`}>{product.status}</span></div>)}</div></section><section className="rounded-2xl bg-[#191917] p-6 text-white sm:p-7"><div className="mb-8 flex items-start justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#e95735]">Conteúdo em destaque</p><h3 className="mt-2 font-display text-2xl font-semibold tracking-tight">Hero da homepage</h3></div><button aria-label="Alternar publicação" onClick={onTogglePublished} className={`flex h-7 w-12 items-center rounded-full p-1 transition ${published ? "bg-[#e95735]" : "bg-white/20"}`}><span className={`h-5 w-5 rounded-full bg-white transition ${published ? "translate-x-5" : "translate-x-0"}`} /></button></div><div className="relative aspect-[1.45] overflow-hidden rounded-xl"><img src="https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=1200&q=85" alt="Campanha de beleza" className="h-full w-full object-cover" /><div className="absolute inset-x-3 bottom-3 flex items-center justify-between rounded-lg bg-black/35 px-3 py-2 backdrop-blur"><span className="text-xs font-bold">Campanha Cresce & Brilha</span>{published ? <span className="flex items-center gap-1 text-[10px] text-[#a9e8bd]"><Check className="h-3 w-3" /> Publicado</span> : <span className="text-[10px] text-white/55">Oculto</span>}</div></div><button onClick={() => onSection("Conteúdo visual")} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 py-3 text-xs font-bold transition hover:bg-white/10"><ImagePlus className="h-4 w-4" /> Gerir conteúdo</button></section></div></>;
+  return <><div className="mb-10 flex flex-col justify-between gap-5 md:flex-row md:items-end"><div><p className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[#e95735]"><Sparkles className="h-3.5 w-3.5" /> Olá, {userName.split(/\s+/)[0]}</p><h2 className="font-display text-4xl font-medium tracking-[-0.06em] sm:text-5xl">A sua loja em movimento.</h2><p className="mt-3 text-sm text-black/50">Gerir produtos, campanhas e conteúdos num só lugar.</p></div><button onClick={() => onSection("Produtos")} className="flex w-fit items-center gap-2 rounded-full bg-[#e95735] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#ca4328]"><Plus className="h-4 w-4" /> Novo produto</button></div><div className="mb-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[["Vendas confirmadas", `${totalSales.toFixed(2).replace(".", ",")} MZN`, paidOrders.length ? `${paidOrders.length} pagamentos confirmados` : "Sem pagamentos confirmados", BarChart3], ["Encomendas", String(orders.length), "Dados reais", ShoppingBag], ["Produtos publicados", String(publishedCount), `${products.length - publishedCount} rascunhos`, Package], ["Clientes", (historicalCustomerCount + liveCustomerCount).toLocaleString("pt-MZ"), historicalCustomerCount.toLocaleString("pt-MZ") + " históricos + novos clientes", Users]].map(([label, value, trend, Icon]) => <div key={label as string} className="rounded-2xl border border-black/10 bg-white p-5"><div className="mb-7 flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wider text-black/45">{label as string}</p><Icon className="h-4 w-4 text-[#e95735]" /></div><p className="font-display text-3xl font-semibold tracking-tight">{value as string}</p><p className="mt-2 text-xs font-semibold text-[#3d9463]">{trend as string}</p></div>)}</div><div className="grid gap-6 xl:grid-cols-[1.25fr_0.75fr]"><section className="rounded-2xl border border-black/10 bg-white p-5 sm:p-7"><div className="mb-6 flex items-center justify-between"><div><h3 className="font-display text-xl font-semibold tracking-tight">Produtos recentes</h3><p className="mt-1 text-xs text-black/45">Gerir catálogo e disponibilidade</p></div><button onClick={() => onSection("Produtos")} className="text-xs font-bold text-[#e95735]">Ver todos <ChevronRight className="inline h-3 w-3" /></button></div><div className="space-y-3">{products.slice(0, 4).map((product) => <div key={product.id} className="flex items-center gap-3 rounded-xl bg-[#f8f6f1] p-3"><img src={product.image} alt="" className="h-11 w-11 rounded-xl object-cover" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{product.name}</p><p className="text-xs text-black/45">{product.type} · {product.price}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${product.status === "Publicado" ? "bg-[#e3f3e8] text-[#3d9463]" : "bg-[#f7e7d5] text-[#ab6d2e]"}`}>{product.status}</span></div>)}</div></section><section className="rounded-2xl bg-[#191917] p-6 text-white sm:p-7"><div className="mb-8 flex items-start justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#e95735]">Conteúdo em destaque</p><h3 className="mt-2 font-display text-2xl font-semibold tracking-tight">Hero da homepage</h3></div><button aria-label="Alternar publicação" onClick={onTogglePublished} className={`flex h-7 w-12 items-center rounded-full p-1 transition ${published ? "bg-[#e95735]" : "bg-white/20"}`}><span className={`h-5 w-5 rounded-full bg-white transition ${published ? "translate-x-5" : "translate-x-0"}`} /></button></div><div className="relative aspect-[1.45] overflow-hidden rounded-xl"><img src="https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=1200&q=85" alt="Campanha de beleza" className="h-full w-full object-cover" /><div className="absolute inset-x-3 bottom-3 flex items-center justify-between rounded-lg bg-black/35 px-3 py-2 backdrop-blur"><span className="text-xs font-bold">Campanha Cresce & Brilha</span>{published ? <span className="flex items-center gap-1 text-[10px] text-[#a9e8bd]"><Check className="h-3 w-3" /> Publicado</span> : <span className="text-[10px] text-white/55">Oculto</span>}</div></div><button onClick={() => onSection("Conteúdo visual")} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 py-3 text-xs font-bold transition hover:bg-white/10"><ImagePlus className="h-4 w-4" /> Gerir conteúdo</button></section></div></>;
 }
 
 function ProductManager({ products, showForm, setShowForm, form, setForm, onSave, onCancel, onEdit, onToggle, onDelete }: { products: Product[]; showForm: boolean; setShowForm: (value: boolean) => void; form: { name: string; type: string; price: string; tag: string; image: string }; setForm: React.Dispatch<React.SetStateAction<{ name: string; type: string; price: string; tag: string; image: string }>>; onSave: (event: React.FormEvent<HTMLFormElement>) => void; onCancel: () => void; onEdit: (product: Product) => void; onToggle: (id: string) => void; onDelete: (id: string) => void }) {
@@ -452,10 +484,10 @@ function OrderManager({ orders, onStatusChange }: { orders: Order[]; onStatusCha
   return <><div className="mb-8"><p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-[#e95735]">Operação</p><h2 className="font-display text-4xl font-medium tracking-[-0.06em]">Encomendas</h2><p className="mt-3 text-sm text-black/50">{orders.length} encomendas · {pendingCount} aguardam confirmação de pagamento.</p></div><div className="mb-5 flex flex-col gap-3 sm:flex-row"><label className="flex h-12 flex-1 items-center gap-3 rounded-xl border border-black/10 bg-white px-4"><Search className="h-4 w-4 shrink-0 text-black/35"/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Pesquisar por pedido, cliente ou localização" className="min-w-0 flex-1 bg-transparent text-sm outline-none"/></label><select value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className="h-12 rounded-xl border border-black/10 bg-white px-4 text-sm font-semibold outline-none focus:border-[#e95735]"><option>Todas</option><option>Novo</option><option>Pago</option><option>Em preparação</option></select></div><div className="overflow-x-auto rounded-2xl border border-black/10 bg-white"><table className="w-full min-w-[760px] text-left"><thead><tr className="border-b border-black/10 text-[10px] font-bold uppercase tracking-wider text-black/40"><th className="p-5">Pedido</th><th className="p-5">Cliente</th><th className="p-5">Localização</th><th className="p-5">Total</th><th className="p-5">Pagamento</th><th className="p-5">Estado</th></tr></thead><tbody>{visibleOrders.map((order) => <tr key={order.id} className="border-b border-black/5 last:border-0"><td className="p-5 text-sm font-bold">{order.id}</td><td className="p-5 text-sm">{order.customer}</td><td className="p-5 text-xs text-black/50">{order.location}</td><td className="p-5 text-sm font-semibold">{order.total}</td><td className="p-5 text-xs font-bold">{order.method}</td><td className="p-5"><select value={order.status} onChange={(event) => onStatusChange(order.id, event.target.value as Order["status"])} className={`rounded-full border-0 px-3 py-2 text-[10px] font-bold outline-none ${order.status === "Pago" ? "bg-[#e3f3e8] text-[#3d9463]" : order.status === "Em preparação" ? "bg-[#e9e3d8] text-black/65" : "bg-[#fff0ed] text-[#a13c27]"}`}><option>Novo</option><option value="Pago" disabled>Pago</option><option>Em preparação</option></select></td></tr>)}{visibleOrders.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-sm text-black/45">Nenhuma encomenda corresponde à pesquisa.</td></tr>}</tbody></table></div></>;
 }
 
-function CustomerManager({ orders }: { orders: Order[] }) {
+function CustomerManager({ orders, historicalCount }: { orders: Order[]; historicalCount: number }) {
   const [query, setQuery] = useState("");
   const allCustomers = orders.reduce<Array<{ id: string; customer: string; location: string; orderCount: number; totalSpent: number }>>((list, order) => {
-    const key = `${order.customer.trim().toLowerCase()}|${order.location.trim().toLowerCase()}`;
+    const key = order.customerKey || `${order.customer.trim().toLowerCase()}|${order.location.trim().toLowerCase()}`;
     const existing = list.find(customer => customer.id === key);
     const amount = Number(order.total.replace(/[^0-9,.-]/g, "").replace(",", ".")) || 0;
     if (existing) {
@@ -467,7 +499,7 @@ function CustomerManager({ orders }: { orders: Order[] }) {
     return list;
   }, []);
   const customers = allCustomers.filter(customer => customer.customer.toLowerCase().includes(query.toLowerCase()) || customer.location.toLowerCase().includes(query.toLowerCase()));
-  return <><div className="mb-8"><p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-[#e95735]">Relacionamento</p><h2 className="font-display text-4xl font-medium tracking-[-0.06em]">Clientes</h2><p className="mt-3 text-sm text-black/50">{allCustomers.length} clientes identificados a partir das encomendas. Os registos repetidos são agrupados por nome e localização.</p></div><div className="mb-5 flex max-w-md items-center gap-3 rounded-xl border border-black/10 bg-white px-4"><Search className="h-4 w-4 text-black/35" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Pesquisar cliente ou localização" className="h-12 flex-1 bg-transparent text-sm outline-none" /></div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{customers.map((customer) => <div key={customer.id} className="rounded-2xl border border-black/10 bg-white p-5"><div className="flex items-center gap-3"><div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#e7c3b8] text-xs font-bold">{customer.customer.split(" ").map((part) => part[0]).slice(0, 2).join("")}</div><div><p className="text-sm font-bold">{customer.customer}</p><p className="mt-1 text-xs text-black/45">{customer.orderCount} {customer.orderCount === 1 ? "encomenda" : "encomendas"}</p></div></div><div className="mt-5 space-y-2 border-t border-black/10 pt-4 text-xs"><div className="flex justify-between gap-3"><span className="text-black/45">Localização</span><span className="text-right font-semibold">{customer.location || "Não indicada"}</span></div><div className="flex justify-between gap-3"><span className="text-black/45">Total pago</span><span className="font-semibold">{customer.totalSpent.toLocaleString("pt-MZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MZN</span></div></div></div>)}{customers.length === 0 && <div className="rounded-2xl border border-dashed border-black/20 p-8 text-sm text-black/50">Nenhum cliente encontrado.</div>}</div></>;
+  return <><div className="mb-8"><p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-[#e95735]">Relacionamento</p><h2 className="font-display text-4xl font-medium tracking-[-0.06em]">Clientes</h2><p className="mt-3 text-sm text-black/50">{(historicalCount + allCustomers.length).toLocaleString("pt-MZ")} clientes no total: {historicalCount.toLocaleString("pt-MZ")} históricos e {allCustomers.length.toLocaleString("pt-MZ")} identificados pelas novas encomendas. Os registos históricos são contabilizados sem inventar nomes ou contactos.</p></div><div className="mb-5 flex max-w-md items-center gap-3 rounded-xl border border-black/10 bg-white px-4"><Search className="h-4 w-4 text-black/35" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Pesquisar cliente ou localização" className="h-12 flex-1 bg-transparent text-sm outline-none" /></div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{customers.map((customer) => <div key={customer.id} className="rounded-2xl border border-black/10 bg-white p-5"><div className="flex items-center gap-3"><div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#e7c3b8] text-xs font-bold">{customer.customer.split(" ").map((part) => part[0]).slice(0, 2).join("")}</div><div><p className="text-sm font-bold">{customer.customer}</p><p className="mt-1 text-xs text-black/45">{customer.orderCount} {customer.orderCount === 1 ? "encomenda" : "encomendas"}</p></div></div><div className="mt-5 space-y-2 border-t border-black/10 pt-4 text-xs"><div className="flex justify-between gap-3"><span className="text-black/45">Localização</span><span className="text-right font-semibold">{customer.location || "Não indicada"}</span></div><div className="flex justify-between gap-3"><span className="text-black/45">Total pago</span><span className="font-semibold">{customer.totalSpent.toLocaleString("pt-MZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MZN</span></div></div></div>)}{customers.length === 0 && <div className="rounded-2xl border border-dashed border-black/20 p-8 text-sm text-black/50">Nenhum cliente encontrado.</div>}</div></>;
 }
 
 function SettingsManager({ settings, products, onSave }: { settings: StoreSettings; products: Product[]; onSave: (settings: StoreSettings) => void }) {
