@@ -96,7 +96,7 @@ export async function createNetshopCharge(input: {
       msisdn: normalizePhone(input.phone), ...(input.email ? { customer_email: input.email } : {}),
       reference: input.reference, metadata: { order_id: input.orderId, customer_name: input.customerName },
     }),
-  }, input.method);
+  });
   const status: PaymentStatus = result.status === "paid" ? "completed" : result.status === "failed" ? "failed" : "pending";
   await updateOrderPayment(input.reference, result.id, status);
   return { id: result.id ?? null, status, reference: input.reference };
