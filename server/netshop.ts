@@ -2,7 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 export type PaymentStatus = "pending" | "completed" | "failed" | "cancelled";
 
-class NetShopApiError extends Error {
+export class NetShopApiError extends Error {
   constructor(readonly status: number, readonly providerCode: string) {
     super("Payment API request failed");
     this.name = "NetShopApiError";
