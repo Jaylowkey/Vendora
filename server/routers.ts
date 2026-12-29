@@ -2,7 +2,7 @@ import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { assertNetshopConfigured, createNetshopCharge, createOrder, getOrderPaymentStatus } from "./netshop";
+import { NetShopApiError, assertNetshopConfigured, createNetshopCharge, createOrder, getOrderPaymentStatus } from "./netshop";
 
 export const appRouter = router({
   system: systemRouter,
@@ -80,6 +80,13 @@ export const appRouter = router({
                 : "Pedido de pagamento enviado. Confirme a operação no seu telemóvel.",
           };
         } catch (error) {
+          // A 422 is a definitive rejection (invalid charge data); do not report it as pending.
+          if (error instanceof NetShopApiError && error.status === 422) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "O pagamento não pôde ser iniciado. Verifique o número e tente novamente.",
+            });
+          }
           // A timeout is ambiguous: the provider may have received the request.
           // Reconcile by the order reference before telling the customer to retry.
           try {
