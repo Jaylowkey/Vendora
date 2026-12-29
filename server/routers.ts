@@ -2,7 +2,7 @@ import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { NetShopApiError, assertNetshopConfigured, createNetshopCharge, createOrder, getOrderPaymentStatus } from "./netshop";
+import { NetShopApiError, assertNetshopConfigured, createNetshopCharge, createOrder, getOrderPaymentStatus, recordPaymentAttempt, updatePaymentAttempt } from "./netshop";
 
 export const appRouter = router({
   system: systemRouter,
@@ -34,6 +34,7 @@ export const appRouter = router({
         try { assertNetshopConfigured(input.method); } catch {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O pagamento ainda não está disponível. Tente novamente mais tarde." });
         }
+        const attemptId = await recordPaymentAttempt({ amount: input.amount, method: input.method });
         let order: Awaited<ReturnType<typeof createOrder>>;
         try {
           order = await createOrder({
@@ -50,15 +51,26 @@ export const appRouter = router({
             items: input.items.map(item => ({ productId: item.id, quantity: item.quantity ?? 1 })),
           });
         } catch (error) {
+          await updatePaymentAttempt(attemptId, {
+            status: "pending",
+            failureReason: "Não foi possível obter resposta final. A confirmação ainda está a ser verificada.",
+            providerCode: error instanceof NetShopApiError ? error.providerCode : "PAYMENT_RESULT_UNCONFIRMED",
+          });
           const message = error instanceof Error ? error.message : "";
           const clientMessage = /cart_total_changed/i.test(message)
             ? "O preço de um produto foi actualizado. Actualize o carrinho e tente novamente."
             : /product_unavailable|invalid_product/i.test(message)
               ? "Um dos produtos já não está disponível. Actualize o carrinho."
               : "Não foi possível registar a encomenda. Verifique o carrinho e tente novamente.";
+          await updatePaymentAttempt(attemptId, {
+            status: "failed",
+            failureReason: clientMessage,
+            providerCode: /cart_total_changed/i.test(message) ? "CART_TOTAL_CHANGED" : /product_unavailable|invalid_product/i.test(message) ? "PRODUCT_UNAVAILABLE" : "ORDER_CREATE_FAILED",
+          });
           console.error("[Checkout] order creation failed", message.slice(0, 120));
           throw new TRPCError({ code: "BAD_REQUEST", message: clientMessage });
         }
+        await updatePaymentAttempt(attemptId, { orderId: order.id, reference: order.reference });
         try {
           const payment = await createNetshopCharge({
             amount: Number(order.amount),
@@ -68,6 +80,7 @@ export const appRouter = router({
             reference: order.reference,
             orderId: order.id,
             customerName: input.name,
+            attemptId,
           });
           return {
             reference: order.reference,
@@ -82,6 +95,14 @@ export const appRouter = router({
         } catch (error) {
           // Definitive client/configuration errors must not be misreported as pending.
           if (error instanceof NetShopApiError && [400, 401, 403, 404, 422].includes(error.status)) {
+            const reason = error.status === 422
+              ? "O número ou os dados enviados foram rejeitados pelo serviço de pagamento."
+              : error.status === 401 || error.status === 403
+                ? "A autenticação ou carteira do serviço de pagamento foi rejeitada."
+                : error.status === 404
+                  ? "O endpoint ou recurso de pagamento não foi encontrado."
+                  : "O serviço de pagamento rejeitou o pedido.";
+            await updatePaymentAttempt(attemptId, { status: "failed", providerCode: error.providerCode, failureReason: reason });
             throw new TRPCError({
               code: error.status === 400 || error.status === 422 ? "BAD_REQUEST" : "BAD_GATEWAY",
               message: error.status === 422
@@ -96,6 +117,7 @@ export const appRouter = router({
           try {
             const reconciled = await getOrderPaymentStatus(order.reference);
             if (reconciled === "pending") {
+              await updatePaymentAttempt(attemptId, { status: "pending", failureReason: "Aguardando confirmação do operador móvel." });
               return {
                 reference: order.reference,
                 trackingNumber: order.tracking_number,
@@ -104,6 +126,7 @@ export const appRouter = router({
               };
             }
             if (reconciled === "completed") {
+              await updatePaymentAttempt(attemptId, { status: "completed", failureReason: null, providerCode: null });
               return {
                 reference: order.reference,
                 trackingNumber: order.tracking_number,
