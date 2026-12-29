@@ -12,7 +12,7 @@ export default function DemoPurchaseToast() {
     const first = window.setTimeout(() => { setIndex(0); setVisible(true); }, 9000);
     const interval = window.setInterval(() => {
       setVisible(false);
-      window.setTimeout(() => { setIndex(current => (current + 1) % examples.length); setVisible(true); }, 450);
+      window.setTimeout(() => { setIndex(Math.floor(Math.random() * examples.length)); setVisible(true); }, 450);
     }, 18000);
     return () => { window.clearTimeout(first); window.clearInterval(interval); };
   }, []);
