@@ -269,7 +269,7 @@ export default function Admin() {
           method: row.payment_method === "emola" ? "e-Mola" : "M-Pesa",
           status: row.order_status === "preparing" ? "Em preparação" : row.payment_status === "completed" ? "Pago" : "Novo",
           paid: row.payment_status === "completed",
-          customerKey: row.email?.trim().toLowerCase() || row.phone?.replace(/\\D/g, "") || undefined,
+          customerKey: row.email?.trim().toLowerCase() || row.phone?.replace(/\D/g, "") || undefined,
         })));
       } catch (error) {
         console.error("[Admin] Não foi possível carregar as encomendas.", error);
