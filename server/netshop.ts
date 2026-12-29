@@ -194,8 +194,21 @@ export async function processNetshopWebhook(rawBody: Buffer) {
   const eventId = String(event.id || event.event_id || data.event_id ||
     createHmac("sha256", "vendora-webhook-id").update(rawBody).digest("hex"));
   if (!reference && !paymentId) throw new Error("Webhook sem referência de cobrança.");
-  return supabaseRequest<boolean>("rpc/process_netshop_webhook", {
+  const processed = await supabaseRequest<boolean>("rpc/process_netshop_webhook", {
     method: "POST", body: JSON.stringify({ p_event_id: eventId, p_order_reference: reference || null,
       p_payment_id: paymentId || null, p_event_type: eventType || null, p_status: status, p_payload: event }),
   });
+  if (reference) {
+    const attemptStatus = status === "paid" ? "completed" : status === "failed" ? "failed" : "pending";
+    await supabaseRequest<unknown>(`payment_attempts?order_reference=eq.${encodeURIComponent(reference)}&status=in.(attempted,pending)`, {
+      method: "PATCH", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        status: attemptStatus,
+        provider_code: data.error_code || data.code || null,
+        failure_reason: status === "failed" ? String(data.failed_reason || data.failure_reason || "O operador móvel recusou ou não concluiu o pagamento.") : null,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+  }
+  return processed;
 }
