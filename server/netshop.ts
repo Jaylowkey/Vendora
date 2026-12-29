@@ -130,7 +130,7 @@ export async function createNetshopCharge(input: {
   amount: number; method: "mpesa" | "emola"; phone: string; email?: string;
   reference: string; orderId: string; customerName: string; attemptId?: string;
 }) {
-  const result = await netshopRequest<{ id?: string; status?: "paid" | "pending" | "failed" }>("/charges", input.method, {
+  const result = await netshopRequest<{ id?: string; status?: "paid" | "pending" | "failed"; failed_reason?: string; error_code?: string }>("/charges", input.method, {
     method: "POST", headers: { "Idempotency-Key": randomUUID() },
     body: JSON.stringify({
       amount: Number(input.amount.toFixed(2)), currency: "MZN", method: input.method,
@@ -140,7 +140,13 @@ export async function createNetshopCharge(input: {
   });
   const status: PaymentStatus = result.status === "paid" ? "completed" : result.status === "failed" ? "failed" : "pending";
   await updateOrderPayment(input.reference, result.id, status);
-  await updatePaymentAttempt(input.attemptId, { orderId: input.orderId, reference: input.reference, status, providerCode: null, failureReason: null });
+  await updatePaymentAttempt(input.attemptId, {
+    orderId: input.orderId,
+    reference: input.reference,
+    status,
+    providerCode: result.error_code || null,
+    failureReason: status === "failed" ? result.failed_reason || "O operador móvel recusou ou não concluiu o pagamento." : null,
+  });
   return { id: result.id ?? null, status, reference: input.reference };
 }
 export async function updateOrderPayment(reference: string, paymentId: string | undefined, status: PaymentStatus) {
@@ -149,6 +155,15 @@ export async function updateOrderPayment(reference: string, paymentId: string | 
     method: "PATCH", headers: { Prefer: "return=minimal" },
     body: JSON.stringify({ payment_status: status, ...(paymentId ? { payment_id: paymentId } : {}),
       ...(status === "completed" ? { order_status: "confirmed" } : {}), updated_at: new Date().toISOString() }),
+  });
+  const attemptStatus = status === "completed" ? "completed" : status === "failed" ? "failed" : "pending";
+  await supabaseRequest<unknown>(`payment_attempts?order_reference=eq.${encodeURIComponent(reference)}&status=in.(attempted,pending)`, {
+    method: "PATCH", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      status: attemptStatus,
+      failure_reason: status === "failed" ? "O pagamento foi recusado ou não foi concluído pelo operador móvel." : null,
+      updated_at: new Date().toISOString(),
+    }),
   });
 }
 async function getOrder(reference: string) {
