@@ -43,9 +43,9 @@ async function supabaseRequest<T>(path: string, init: RequestInit = {}): Promise
 export function assertNetshopConfigured(method: "mpesa" | "emola") { netshopConfig(method); }
 function netshopConfig(method: "mpesa" | "emola") {
   const apiKey = process.env.NETSHOP_API_KEY?.trim() || "";
-  const walletId = (method === "mpesa"
+  const walletId = ((method === "mpesa"
     ? process.env.NETSHOP_MPESA_WALLET_ID
-    : process.env.NETSHOP_EMOLA_WALLET_ID || "").trim();
+    : process.env.NETSHOP_EMOLA_WALLET_ID) || "").trim();
   const baseUrl = (process.env.NETSHOP_API_BASE_URL || "https://www.netshop.co.mz/api/v1").replace(/\/+$/, "");
   if (!/^ns_(live|test)_/.test(apiKey) || !/^\d{6}$/.test(walletId))
     throw new Error("O serviço de pagamento ainda não está configurado para este método.");
