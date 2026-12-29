@@ -36,7 +36,7 @@ export default function Checkout() {
   const mutation = trpc.checkout.createPayment.useMutation();
   const paymentStatusQuery = trpc.checkout.paymentStatus.useQuery(
     { reference: paymentReference ?? "pending" },
-    { enabled: Boolean(paymentReference), refetchInterval: 3000 },
+    { enabled: Boolean(paymentReference), refetchInterval: 7000 },
   );
 
   useEffect(() => {
@@ -105,7 +105,7 @@ export default function Checkout() {
       setPaymentReference(response.reference ?? null);
       setPaymentSuccess(`Pedido de débito directo enviado para ${method === "mpesa" ? "M-Pesa" : "e-Mola"}. Receberá um pedido USSD no telemóvel para confirmar com o PIN; estamos a aguardar a confirmação.`);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Não foi possível iniciar o pagamento sandbox.";
+      const message = error instanceof Error ? error.message : "Não foi possível iniciar o pagamento.";
       setPaymentError(/saldo insuficiente/i.test(message) ? (method === "mpesa" ? "Saldo insuficiente na sua conta M-Pesa." : "Saldo insuficiente na sua conta e-Mola.") : message);
     } finally {
       setPaymentStarted(false);
