@@ -296,7 +296,8 @@ export default function Admin() {
       } catch (error) { console.error("[Admin] Não foi possível carregar pagamentos/clientes.", error); }
     }
     void loadPaymentData();
-    return () => { active = false; };
+    const refreshTimer = window.setInterval(() => { void loadPaymentData(); }, 15000);
+    return () => { active = false; window.clearInterval(refreshTimer); };
   }, [user?.id]);
 
   useEffect(() => {
