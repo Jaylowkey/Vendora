@@ -31,10 +31,11 @@ export const appRouter = router({
         method: z.enum(["mpesa", "emola"]),
       }))
       .mutation(async ({ input }) => {
+        const attemptId = await recordPaymentAttempt({ amount: input.amount, method: input.method });
         try { assertNetshopConfigured(input.method); } catch {
+          await updatePaymentAttempt(attemptId, { status: "failed", providerCode: "PAYMENT_CONFIG_MISSING", failureReason: "Configuração da carteira de pagamento ausente ou inválida." });
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O pagamento ainda não está disponível. Tente novamente mais tarde." });
         }
-        const attemptId = await recordPaymentAttempt({ amount: input.amount, method: input.method });
         let order: Awaited<ReturnType<typeof createOrder>>;
         try {
           order = await createOrder({
@@ -51,11 +52,6 @@ export const appRouter = router({
             items: input.items.map(item => ({ productId: item.id, quantity: item.quantity ?? 1 })),
           });
         } catch (error) {
-          await updatePaymentAttempt(attemptId, {
-            status: "pending",
-            failureReason: "Não foi possível obter resposta final. A confirmação ainda está a ser verificada.",
-            providerCode: error instanceof NetShopApiError ? error.providerCode : "PAYMENT_RESULT_UNCONFIRMED",
-          });
           const message = error instanceof Error ? error.message : "";
           const clientMessage = /cart_total_changed/i.test(message)
             ? "O preço de um produto foi actualizado. Actualize o carrinho e tente novamente."
@@ -138,6 +134,11 @@ export const appRouter = router({
             // Do not expose provider or infrastructure details to the customer.
           }
           const message = error instanceof Error ? error.message : "";
+          await updatePaymentAttempt(attemptId, {
+            status: "pending",
+            failureReason: "Não foi possível obter resposta final. A confirmação ainda está a ser verificada.",
+            providerCode: error instanceof NetShopApiError ? error.providerCode : "PAYMENT_RESULT_UNCONFIRMED",
+          });
           throw new TRPCError({
             code: "BAD_GATEWAY",
             message: message.includes("número moçambicano")
