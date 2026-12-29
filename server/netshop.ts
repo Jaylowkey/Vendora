@@ -40,20 +40,18 @@ async function supabaseRequest<T>(path: string, init: RequestInit = {}): Promise
   }
   return data as T;
 }
-export function assertNetshopConfigured(method?: "mpesa" | "emola") { netshopConfig(method); }
-function netshopConfig(method?: "mpesa" | "emola") {
+export function assertNetshopConfigured(method: "mpesa" | "emola") { netshopConfig(method); }
+function netshopConfig(method: "mpesa" | "emola") {
   const apiKey = process.env.NETSHOP_API_KEY?.trim() || "";
-  const methodWallet = method === "mpesa"
-    ? process.env.NETSHOP_MPESA_WALLET_ID || process.env.MPESA_WALLET_ID
-    : method === "emola"
-      ? process.env.NETSHOP_EMOLA_WALLET_ID || process.env.EMOLA_WALLET_ID : "";
-  const walletId = (methodWallet || process.env.NETSHOP_WALLET_ID || "").trim();
+  const walletId = (method === "mpesa"
+    ? process.env.NETSHOP_MPESA_WALLET_ID
+    : process.env.NETSHOP_EMOLA_WALLET_ID || "").trim();
   const baseUrl = (process.env.NETSHOP_API_BASE_URL || "https://www.netshop.co.mz/api/v1").replace(/\/+$/, "");
   if (!/^ns_(live|test)_/.test(apiKey) || !/^\d{6}$/.test(walletId))
     throw new Error("O serviço de pagamento ainda não está configurado para este método.");
   return { apiKey, walletId, baseUrl };
 }
-async function netshopRequest<T>(path: string, init: RequestInit = {}, method?: "mpesa" | "emola"): Promise<T> {
+async function netshopRequest<T>(path: string, method: "mpesa" | "emola", init: RequestInit = {}): Promise<T> {
   const config = netshopConfig(method);
   const response = await fetch(`${config.baseUrl}${path}`, {
     ...init, headers: { Authorization: `Bearer ${config.apiKey}`, "X-Wallet-ID": config.walletId,
@@ -91,7 +89,7 @@ export async function createNetshopCharge(input: {
   amount: number; method: "mpesa" | "emola"; phone: string; email?: string;
   reference: string; orderId: string; customerName: string;
 }) {
-  const result = await netshopRequest<{ id?: string; status?: "paid" | "pending" | "failed" }>("/charges", {
+  const result = await netshopRequest<{ id?: string; status?: "paid" | "pending" | "failed" }>("/charges", input.method, {
     method: "POST", headers: { "Idempotency-Key": randomUUID() },
     body: JSON.stringify({
       amount: Number(input.amount.toFixed(2)), currency: "MZN", method: input.method,
@@ -123,7 +121,7 @@ export async function getOrderPaymentStatus(reference: string): Promise<PaymentS
   if (order.payment_status !== "pending") return order.payment_status;
   try {
     const lookup = encodeURIComponent(order.payment_id || reference);
-    const remote = await netshopRequest<{ status?: string }>(`/charges/${lookup}`, {}, order.payment_method);
+    const remote = await netshopRequest<{ status?: string }>(`/charges/${lookup}`, order.payment_method);
     const status: PaymentStatus = remote.status === "paid" ? "completed" : remote.status === "failed" ? "failed" : "pending";
     if (status !== "pending") await updateOrderPayment(reference, order.payment_id || undefined, status);
     return status;
