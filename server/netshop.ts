@@ -73,6 +73,47 @@ function normalizePhone(value: string) {
   if (!/^\d{9}$/.test(local)) throw new Error("Introduza um número moçambicano válido.");
   return `+258${local}`;
 }
+export async function recordPaymentAttempt(input: { amount: number; method: "mpesa" | "emola" }) {
+  try {
+    const rows = await supabaseRequest<Array<{ id: string }>>("payment_attempts?select=id", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({
+        amount: Number(input.amount.toFixed(2)),
+        payment_method: input.method,
+        status: "attempted",
+      }),
+    });
+    return rows[0]?.id;
+  } catch (error) {
+    console.error("[Payments] could not record attempt", error instanceof Error ? error.message : "unknown");
+    return undefined;
+  }
+}
+
+export async function updatePaymentAttempt(
+  id: string | undefined,
+  patch: { orderId?: string; reference?: string; status?: "attempted" | "pending" | "completed" | "failed"; providerCode?: string | null; failureReason?: string | null },
+) {
+  if (!id) return;
+  try {
+    await supabaseRequest<unknown>(`payment_attempts?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        ...(patch.orderId ? { order_id: patch.orderId } : {}),
+        ...(patch.reference ? { order_reference: patch.reference } : {}),
+        ...(patch.status ? { status: patch.status } : {}),
+        ...(patch.providerCode !== undefined ? { provider_code: patch.providerCode } : {}),
+        ...(patch.failureReason !== undefined ? { failure_reason: patch.failureReason } : {}),
+        updated_at: new Date().toISOString(),
+      }),
+    });
+  } catch (error) {
+    console.error("[Payments] could not update attempt", error instanceof Error ? error.message : "unknown");
+  }
+}
+
 export async function createOrder(input: CheckoutOrderInput) {
   const reference = `VND-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
   return supabaseRequest<{ id: string; reference: string; tracking_number: string; amount: number }>("rpc/create_checkout_order", {
@@ -99,6 +140,7 @@ export async function createNetshopCharge(input: {
   });
   const status: PaymentStatus = result.status === "paid" ? "completed" : result.status === "failed" ? "failed" : "pending";
   await updateOrderPayment(input.reference, result.id, status);
+  await updatePaymentAttempt(input.attemptId, { orderId: input.orderId, reference: input.reference, status, providerCode: null, failureReason: null });
   return { id: result.id ?? null, status, reference: input.reference };
 }
 export async function updateOrderPayment(reference: string, paymentId: string | undefined, status: PaymentStatus) {
