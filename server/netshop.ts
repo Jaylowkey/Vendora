@@ -128,7 +128,7 @@ export async function createOrder(input: CheckoutOrderInput) {
 }
 export async function createNetshopCharge(input: {
   amount: number; method: "mpesa" | "emola"; phone: string; email?: string;
-  reference: string; orderId: string; customerName: string;
+  reference: string; orderId: string; customerName: string; attemptId?: string;
 }) {
   const result = await netshopRequest<{ id?: string; status?: "paid" | "pending" | "failed" }>("/charges", input.method, {
     method: "POST", headers: { "Idempotency-Key": randomUUID() },
