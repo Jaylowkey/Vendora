@@ -80,11 +80,13 @@ export const appRouter = router({
                 : "Pedido de pagamento enviado. Confirme a operação no seu telemóvel.",
           };
         } catch (error) {
-          // A 422 is a definitive rejection (invalid charge data); do not report it as pending.
-          if (error instanceof NetShopApiError && error.status === 422) {
+          // Definitive client/configuration errors must not be misreported as pending.
+          if (error instanceof NetShopApiError && [400, 401, 403, 404, 422].includes(error.status)) {
             throw new TRPCError({
-              code: "BAD_REQUEST",
-              message: "O pagamento não pôde ser iniciado. Verifique o número e tente novamente.",
+              code: error.status === 400 || error.status === 422 ? "BAD_REQUEST" : "BAD_GATEWAY",
+              message: error.status === 422
+                ? "O pagamento não pôde ser iniciado. Verifique o número e tente novamente."
+                : "Não foi possível iniciar o pagamento. Verifique os dados e tente novamente.",
             });
           }
           // A timeout is ambiguous: the provider may have received the request.
