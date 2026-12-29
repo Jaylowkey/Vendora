@@ -86,7 +86,9 @@ export const appRouter = router({
               code: error.status === 400 || error.status === 422 ? "BAD_REQUEST" : "BAD_GATEWAY",
               message: error.status === 422
                 ? "O pagamento não pôde ser iniciado. Verifique o número e tente novamente."
-                : "Não foi possível iniciar o pagamento. Verifique os dados e tente novamente.",
+                : error.status === 401 || error.status === 403
+                  ? "O pagamento está temporariamente indisponível. Tente novamente mais tarde."
+                  : "Não foi possível iniciar o pagamento. Verifique os dados e tente novamente.",
             });
           }
           // A timeout is ambiguous: the provider may have received the request.
